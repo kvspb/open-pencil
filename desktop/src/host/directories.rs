@@ -113,11 +113,20 @@ async fn authorize<F: std::future::Future<Output = bool> + Send>(
         return Ok(Vec::new());
     }
     let mut kept = roots.to_vec();
-    let mut refused = Vec::new();
+    let mut refused: Vec<PathBuf> = Vec::new();
+    let mut allowed: Vec<PathBuf> = Vec::new();
     for root in kept.iter_mut().filter(|r| r.trusted) {
-        if !confirm_path(root.path.clone()).await {
+        // Two entries can name one folder, as through a link: it is asked about once.
+        if allowed.contains(&root.path) {
+            continue;
+        }
+        if refused.contains(&root.path) || !confirm_path(root.path.clone()).await {
             root.trusted = false;
-            refused.push(root.path.clone());
+            if !refused.contains(&root.path) {
+                refused.push(root.path.clone());
+            }
+        } else {
+            allowed.push(root.path.clone());
         }
     }
     let file = dir.join("policy.json");
@@ -439,6 +448,26 @@ mod tests {
         // What the editor starts the server with once it turned the refused trust off.
         assert!(confirmed(&store, &kept).unwrap());
         assert!(!confirmed(&store, &roots).unwrap());
+    }
+
+    #[tokio::test]
+    async fn one_folder_named_twice_is_asked_about_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = temp.path().join("trust");
+        let work = directory(temp.path(), true);
+        let roots = [work.clone(), work.clone()];
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let refused = authorize(&store, &roots, async |_| {
+            asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 0
+        })
+        .await
+        .unwrap();
+        assert_eq!(asked.into_inner(), 1);
+        assert_eq!(refused, std::slice::from_ref(&work.path));
+        // What the editor starts with once both entries' trust is off.
+        let mut kept = roots.clone();
+        kept.iter_mut().for_each(|root| root.trusted = false);
+        assert!(confirmed(&store, &kept).unwrap());
     }
 
     #[tokio::test]
