@@ -30,12 +30,22 @@ export function writePageItems(records: YRecords, outline: PageItems, deletedPag
   // reserve their sibling positions until the canvases arrive or are deleted.
   const known = new Set(outline.map((item) => item.id))
   const reserved = new Map<string | null, Set<number>>()
-  for (const [id, item] of previous) {
-    if (item.name !== undefined || id === deletedPage || known.has(id)) continue
-    const slots = reserved.get(item.parentId) ?? new Set<number>()
-    slots.add(item.index)
-    reserved.set(item.parentId, slots)
-    items.set(id, item)
+  const pending = [...previous].some(
+    ([id, item]) => item.name === undefined && id !== deletedPage && !known.has(id)
+  )
+  if (pending) {
+    // Reserve the positions peers see, not raw indices that can tie or have gaps.
+    const positions = new Map<string | null, number>()
+    for (const { id, parentId, name } of resolvedOutline(previous)) {
+      if (id === deletedPage) continue
+      const index = positions.get(parentId) ?? 0
+      positions.set(parentId, index + 1)
+      if (name !== undefined || known.has(id)) continue
+      const slots = reserved.get(parentId) ?? new Set<number>()
+      slots.add(index)
+      reserved.set(parentId, slots)
+      items.set(id, { parentId, index })
+    }
   }
   const counts = new Map<string | null, number>()
   for (const { id, parentId, name } of outline) {
@@ -51,12 +61,16 @@ export function writePageItems(records: YRecords, outline: PageItems, deletedPag
 
 /** Rebuild file preorder without depending on the order in which updates reached this peer. */
 export function readPageItems(records: YRecords): PageItems {
-  const items = recordsOf(records)
+  return resolvedOutline(recordsOf(records))
+}
+
+function resolvedOutline(items: Map<string, Item>): PageItems {
   // Push siblings in reverse order so the first one is popped first.
   const ordered = [...items].sort(
     ([a, left], [b, right]) => right.index - left.index || compareCodeUnits(b, a)
   )
   const resolved = new Set<string>()
+  const detached = new Set<string>()
   // Concurrent moves can form a cycle. Walk from stable ids and detach the closing edge;
   // a child whose parent was deleted concurrently likewise becomes a root item.
   for (const [id] of ordered) {
@@ -67,7 +81,7 @@ export function readPageItems(records: YRecords): PageItems {
       if (!item || item.parentId === null) break
       path.add(current)
       if (path.has(item.parentId) || items.get(item.parentId)?.name === undefined) {
-        item.parentId = null
+        detached.add(current)
         break
       }
       current = item.parentId
@@ -76,7 +90,8 @@ export function readPageItems(records: YRecords): PageItems {
   }
 
   const children = new Map<string | null, PageItems>()
-  for (const [id, { parentId, name }] of ordered) {
+  for (const [id, { parentId: parent, name }] of ordered) {
+    const parentId = detached.has(id) ? null : parent
     const siblings = children.get(parentId) ?? []
     siblings.push(name === undefined ? { id, parentId } : { id, parentId, name })
     children.set(parentId, siblings)
