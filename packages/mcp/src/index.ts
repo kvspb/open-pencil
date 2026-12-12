@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { delimiter } from 'node:path'
+
 import { AUTOMATION_HTTP_PORT } from '@open-pencil/core/constants'
 import { MAX_TIMER_MS } from '@open-pencil/std/timing'
 
@@ -29,8 +31,8 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
       `                               platform path. Parent dir created 0o700. Mainly for test isolation.\n` +
       `  OPENPENCIL_MCP_TCP           Deprecated — TCP is controlled by PORT (>0 = on, 0 = off)\n` +
       `  OPENPENCIL_MCP_AUTH_TOKEN    Bearer token for MCP and RPC auth\n` +
-      `  OPENPENCIL_MCP_ROOTS         JSON array of absolute allowed directories (overrides OPENPENCIL_MCP_ROOT)\n` +
-      `  OPENPENCIL_MCP_ROOT          Allowed directory for file-scoped tools (default: home directory on Windows, current working directory elsewhere)\n` +
+      `  OPENPENCIL_MCP_ROOT          Allowed directories for file-scoped tools, separated by "${delimiter}" as in PATH\n` +
+      `                               (default: home directory on Windows, current working directory elsewhere)\n` +
       `  OPENPENCIL_MCP_EVAL           Set to 1 to enable the eval tool\n` +
       `  OPENPENCIL_MCP_SESSION_IDLE_TIMEOUT_MS\n` +
       `                               Close sessions idle this long, in ms (default: 900000;\n` +

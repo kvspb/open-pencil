@@ -254,6 +254,11 @@ impl ProgramRequest {
                 if let Some(tool) = disabled_tools.iter().find(|tool| !is_tool_name(tool)) {
                     return Err(format!("{tool:?} is not a tool name."));
                 }
+                // A list as PATH spells one; a folder whose name holds the separator is refused.
+                let root_list = std::env::join_paths(roots.iter().map(|dir| &dir.path))
+                    .map_err(|_| "An MCP folder's name contains the path list separator.")?
+                    .into_string()
+                    .map_err(|_| "An MCP folder's path is not Unicode.")?;
                 let mut env = BTreeMap::from([
                     ("PORT", port.to_string()),
                     // The server asks over its standard streams before a tool reads or writes
@@ -261,10 +266,7 @@ impl ProgramRequest {
                     ("OPENPENCIL_MCP_CONSENT", "stdio".to_owned()),
                     ("OPENPENCIL_MCP_CORS_ORIGIN", context.origin.to_owned()),
                     ("OPENPENCIL_MCP_TCP", "1".to_owned()),
-                    (
-                        "OPENPENCIL_MCP_ROOT",
-                        roots[0].path.to_string_lossy().into_owned(),
-                    ),
+                    ("OPENPENCIL_MCP_ROOT", root_list),
                     (
                         "OPENPENCIL_MCP_APP_TIMEOUT_MS",
                         MCP_APP_TIMEOUT_MS.to_string(),
@@ -274,13 +276,6 @@ impl ProgramRequest {
                     ("OPENPENCIL_MCP_EXIT_ON_STDIN_CLOSE", "1".to_owned()),
                     ("OPENPENCIL_MCP_DISABLED_TOOLS", disabled_tools.join(",")),
                 ]);
-                if !directories.is_empty() {
-                    let paths: Vec<_> = roots.iter().map(|dir| &dir.path).collect();
-                    env.insert(
-                        "OPENPENCIL_MCP_ROOTS",
-                        serde_json::to_string(&paths).map_err(|e| e.to_string())?,
-                    );
-                }
                 // Set either way, so a value the app was started with never reaches the server.
                 env.insert(
                     "OPENPENCIL_MCP_TOKENLESS_CLIENTS",
@@ -548,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn multi_root_launch_gives_older_servers_only_the_first_root() {
+    fn gives_the_server_its_folders_as_a_path_list() {
         let temp = tempfile::tempdir().unwrap();
         let base = temp.path();
         let first = base.join("designs, shared");
@@ -558,14 +553,17 @@ mod tests {
         let mut spec = serde_json::json!({"kind": "mcpServer", "port": 7610,
             "tokenlessClients": false, "root": base, "disabledTools": [], "scope": "document"});
         let fallback = request(spec.clone()).launch(&context(base)).unwrap();
-        assert!(!fallback.env.contains_key("OPENPENCIL_MCP_ROOTS"));
+        assert_eq!(
+            Path::new(&fallback.env["OPENPENCIL_MCP_ROOT"]),
+            base.canonicalize().unwrap()
+        );
         assert!(
             matches!(fallback.protocol, Protocol::Mcp(_, roots) if roots.len() == 1 && !roots[0].trusted)
         );
         spec["directories"] = serde_json::json!([{ "path": first, "trusted": true }, { "path": second, "trusted": false }]);
         let launch = request(spec.clone()).launch(&context(base)).unwrap();
         let paths: Vec<PathBuf> =
-            serde_json::from_str(&launch.env["OPENPENCIL_MCP_ROOTS"]).unwrap();
+            std::env::split_paths(&launch.env["OPENPENCIL_MCP_ROOT"]).collect();
         assert_eq!(
             paths,
             [
@@ -573,9 +571,16 @@ mod tests {
                 second.canonicalize().unwrap()
             ]
         );
-        assert_eq!(Path::new(&launch.env["OPENPENCIL_MCP_ROOT"]), paths[0]);
         spec["directories"][1]["path"] = serde_json::json!("relative");
-        assert!(request(spec).launch(&context(base)).is_err());
+        assert!(request(spec.clone()).launch(&context(base)).is_err());
+        // A folder whose name holds the separator cannot be listed, so it is refused.
+        #[cfg(unix)]
+        {
+            let colon = base.join("a:b");
+            std::fs::create_dir(&colon).unwrap();
+            spec["directories"][1]["path"] = serde_json::json!(colon);
+            assert!(request(spec).launch(&context(base)).is_err());
+        }
     }
 
     #[test]

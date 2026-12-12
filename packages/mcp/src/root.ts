@@ -1,29 +1,29 @@
 import { realpath, stat } from 'node:fs/promises'
 import { homedir, platform } from 'node:os'
-import { isAbsolute, parse, resolve } from 'node:path'
+import path, { isAbsolute, parse, resolve } from 'node:path'
 
-import * as v from 'valibot'
+import { compact } from 'es-toolkit/array'
 
 export function resolveMCPRoot(value: string | undefined, runtimePlatform = platform()): string {
   return value?.trim() || (runtimePlatform === 'win32' ? homedir() : process.cwd())
 }
 
-const rootsSchema = v.pipe(
-  v.string(),
-  v.parseJson(),
-  v.array(v.pipe(v.string(), v.check(isAbsolute))),
-  v.nonEmpty()
-)
-
-/** The explicit list replaces the legacy directory; invalid configuration never widens access. */
-export function readMCPRoots(env: NodeJS.ProcessEnv): string | string[] {
-  if (env.OPENPENCIL_MCP_ROOTS === undefined) return resolveMCPRoot(env.OPENPENCIL_MCP_ROOT)
-  const roots = v.safeParse(rootsSchema, env.OPENPENCIL_MCP_ROOTS)
-  if (!roots.success)
-    throw new Error(
-      'OPENPENCIL_MCP_ROOTS must be a non-empty JSON array of absolute directory paths'
-    )
-  return roots.output
+/**
+ * The folders file tools may use, from `OPENPENCIL_MCP_ROOT`: one folder, or several separated
+ * by the platform's path list separator (`:`, or `;` on Windows), as `PATH` lists them. Several
+ * must all be absolute; a list that is not stops the server rather than widening access.
+ */
+export function readMCPRoots(
+  env: NodeJS.ProcessEnv,
+  paths: typeof path.win32 = path
+): string | string[] {
+  const entries = compact(
+    (env.OPENPENCIL_MCP_ROOT ?? '').split(paths.delimiter).map((entry) => entry.trim())
+  )
+  if (entries.length <= 1) return resolveMCPRoot(entries[0])
+  if (!entries.every((entry) => paths.isAbsolute(entry)))
+    throw new Error('OPENPENCIL_MCP_ROOT must list absolute folders when it names several')
+  return entries
 }
 
 /** Pin explicit directories once, not a symlink's possibly different destination on each request. */

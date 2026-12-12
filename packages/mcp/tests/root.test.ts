@@ -1,28 +1,22 @@
 import { describe, expect, test } from 'bun:test'
 import { homedir } from 'node:os'
-import { parse, resolve } from 'node:path'
+import { delimiter, parse, resolve, win32 } from 'node:path'
 
 import { canonicalRoots, readMCPRoots, resolveMCPRoot } from '#mcp/root'
 
-describe('explicit root list', () => {
-  test('only falls back when absent', () => {
-    const legacy = { OPENPENCIL_MCP_ROOT: 'legacy' }
-    expect(readMCPRoots(legacy)).toBe('legacy')
-    const paths = [resolve('one'), resolve('two')]
-    expect(readMCPRoots({ ...legacy, OPENPENCIL_MCP_ROOTS: JSON.stringify(paths) })).toEqual(paths)
-    for (const invalid of [
-      '',
-      '[',
-      'null',
-      '{}',
-      '[]',
-      '[1]',
-      JSON.stringify([...paths, 'relative'])
-    ]) {
-      expect(() => readMCPRoots({ ...legacy, OPENPENCIL_MCP_ROOTS: invalid })).toThrow(
-        'OPENPENCIL_MCP_ROOTS'
-      )
-    }
+describe('root list', () => {
+  test('reads one folder as before and several as a path list', () => {
+    expect(readMCPRoots({ OPENPENCIL_MCP_ROOT: 'single' })).toBe('single')
+    expect(readMCPRoots({ OPENPENCIL_MCP_ROOT: ` ${resolve('one')}${delimiter}` })).toBe(
+      resolve('one')
+    )
+    const paths = [resolve('one'), resolve('designs, shared')]
+    expect(readMCPRoots({ OPENPENCIL_MCP_ROOT: paths.join(delimiter) })).toEqual(paths)
+    // Windows lists with `;`, so a drive letter's colon stays part of its path.
+    expect(readMCPRoots({ OPENPENCIL_MCP_ROOT: 'C:\\a;D:\\b' }, win32)).toEqual(['C:\\a', 'D:\\b'])
+    expect(() =>
+      readMCPRoots({ OPENPENCIL_MCP_ROOT: [resolve('one'), 'relative'].join(delimiter) })
+    ).toThrow('OPENPENCIL_MCP_ROOT')
   })
   test('rejects broad and missing directories', async () => {
     await expect(canonicalRoots([process.cwd(), parse(process.cwd()).root])).rejects.toThrow()
