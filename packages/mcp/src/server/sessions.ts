@@ -62,7 +62,7 @@ type MCPSessionManagerOptions = {
   onSessionOpened?: (session: MCPAgentSession) => void
   /**
    * Told when a session ends, so the app stops showing its agent. `evicted` says the server
-   * ended it to make room, and its client opens another and carries on.
+   * ended it, to make room or after it sat idle, and its client may open another and carry on.
    */
   onSessionClosed?: (sessionId: string, evicted: boolean, resumes?: string) => void
   /** Idle lifetime in ms; 0 disables expiration. Defaults to 15 minutes. */
@@ -196,7 +196,8 @@ export function createMCPSessionManager({
     for (const [id, session] of sessions) {
       if (session.activeRequests === 0 && now - session.lastSeen >= sessionIdleTimeoutMs) {
         sessions.delete(id)
-        void scheduleClose(session, id)
+        // Its client may come back, as a stdio bridge does, and opens another session in its place.
+        void scheduleClose(session, id, true)
       }
     }
   }

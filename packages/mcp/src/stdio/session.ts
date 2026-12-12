@@ -133,6 +133,8 @@ export function createMCPSession({
    */
   function reopenMCP(): Promise<void> {
     if (mcpRecovery) return mcpRecovery
+    // A session opened after `end` took stock of the pending work would never be given back.
+    if (closed) return Promise.reject(new Error('MCP session closed'))
     const opening = mcpOpening
     if (!opening) return Promise.reject(new Error('MCP session not initialized'))
     mcpRecovery = (async () => {

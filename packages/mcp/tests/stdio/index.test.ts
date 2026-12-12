@@ -438,7 +438,8 @@ describe('MCP stdio session the server gave up', () => {
       const opened = () =>
         app.requests.filter((request) => request.command === 'agent_session_opened').length
       expect((await client.listTools()).tools.length).toBe(before.tools.length)
-      expect(opened()).toBe(2)
+      // The server tells the app without waiting, over a socket of its own.
+      await waitUntil(() => opened() === 2, 'the replacement session to open')
       // The replacement serves later requests as the first session did.
       expect((await client.listTools()).tools.length).toBe(before.tools.length)
     } finally {

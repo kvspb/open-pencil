@@ -435,11 +435,20 @@ describe('MCP idle expiration', () => {
 
   test('reclaims abandoned sessions in the background without another allocation', async () => {
     const ended = deferred<string>()
-    const instance = manager({ sessionIdleTimeoutMs: 20, onSessionClosed: ended.resolve })
+    let evictedBy: boolean | undefined
+    const instance = manager({
+      sessionIdleTimeoutMs: 20,
+      onSessionClosed: (id, evicted) => {
+        evictedBy = evicted
+        ended.resolve(id)
+      }
+    })
     const { id } = await initialized(instance)
     const clock = spyOn(Date, 'now').mockReturnValue(Date.now() + 100)
     try {
       expect(await ended.promise).toBe(id)
+      // Its client may come back, so the app keeps its document for the session in its place.
+      expect(evictedBy).toBe(true)
       expect(instance.getExistingTransport(id)).toEqual({ error: 'not_found' })
       await initialized(instance)
     } finally {

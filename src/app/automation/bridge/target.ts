@@ -206,7 +206,7 @@ export function rememberSessionDocument(
 
 /**
  * Ends the document of session `session`. With `evicted`, the server ended the session to make
- * room and its client opens another by itself, so the document is set aside for that one.
+ * room or after it sat idle and its client opens another by itself, so the document is set aside for that one.
  */
 export function forgetSessionDocument(session: string, evicted = false, resumes?: string): void {
   // An unclaimed replacement may have lost its initialize reply. Keep the original retryable.
